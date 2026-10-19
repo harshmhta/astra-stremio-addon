@@ -1,0 +1,8 @@
+# `vercel deploy` uploads the working tree; keep local secrets, personal
+# notes and dev-only files out of it. Credentials live in Vercel env vars.
+.env
+*.local
+deploy/
+docs/
+scripts/
+test/

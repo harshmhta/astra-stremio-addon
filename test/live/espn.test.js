@@ -72,7 +72,7 @@ test("createEspn builds the right URL/headers, caches, and degrades to []", asyn
   const to = Date.UTC(2026, 8, 20);
   const evs = await espn.events(competitionById("premier-league"), from, to);
   assert.equal(evs.length, 3);
-  assert.equal(calls[0].url, "https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20260913-20260920&limit=400");
+  assert.equal(calls[0].url, "https://site.web.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=202609&limit=400");
   assert.equal(calls[0].headers.Referer, "https://www.espn.com/");
   assert.match(calls[0].headers["User-Agent"], /Mozilla/);
   await espn.events(competitionById("premier-league"), from, to);
@@ -85,5 +85,30 @@ test("createEspn builds the right URL/headers, caches, and degrades to []", asyn
   const cfbCalls = calls.length;
   fail = false;
   await espn.events(competitionById("college-football"), from, to);
-  assert.match(calls[cfbCalls].url, /college-football\/scoreboard\?dates=20260913-20260920&limit=400&groups=80$/);
+  assert.match(calls[cfbCalls].url, /college-football\/scoreboard\?dates=202609&limit=400&groups=80$/);
+});
+
+test("createEspn fetches every month the window touches and trims to the window", async () => {
+  // ESPN answers date ranges with a 400 now, so the client asks for whole months.
+  const game = (id, date) => ({ id, name: `Game ${id}`, date, status: { type: { state: "pre" } }, competitions: [{ competitors: [{ homeAway: "home", team: { displayName: "A" } }, { homeAway: "away", team: { displayName: "B" } }] }] });
+  const months = {
+    202610: [game("oct-early", "2026-10-02T19:00Z"), game("oct-late", "2026-10-31T19:00Z")],
+    202611: [game("nov-in", "2026-11-04T19:00Z"), game("nov-out", "2026-11-20T19:00Z")],
+  };
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    const month = /dates=(\d{6})&/.exec(url)[1];
+    return new Response(JSON.stringify({ events: months[month] || [] }), { status: 200 });
+  };
+  const espn = createEspn({ fetchImpl, now: () => Date.UTC(2026, 9, 30) });
+  const evs = await espn.events(competitionById("premier-league"), Date.UTC(2026, 9, 30), Date.UTC(2026, 10, 6));
+  assert.deepEqual(urls.map((u) => /dates=(\d{6})/.exec(u)[1]), ["202610", "202611"]);
+  assert.deepEqual(evs.map((e) => e.id), ["espn:oct-late", "espn:nov-in"]);
+
+  // ESPN buckets days in US time: just after midnight UTC on the 1st is still the
+  // previous month there, so a window starting then asks for that month too.
+  urls.length = 0;
+  await createEspn({ fetchImpl, now: () => Date.UTC(2026, 10, 1, 2) }).events(competitionById("premier-league"), Date.UTC(2026, 10, 1, 2), Date.UTC(2026, 10, 8));
+  assert.deepEqual(urls.map((u) => /dates=(\d{6})/.exec(u)[1]), ["202610", "202611"]);
 });

@@ -77,6 +77,38 @@ test("status refinement: tsdb 'upcoming' becomes live inside the window; live pa
   assert.equal(evs.find((x) => x.id === "espn:b").status, "final");
 });
 
+test("feeds are reused across polls while scores refresh; a moved kickoff or the cache window recomputes them", async () => {
+  let t = NOW;
+  let score = "1";
+  let start = NOW - 0.5 * H;
+  let scans = 0;
+  const epg = { ...fakeEpg, overlapping: (...a) => { scans++; return fakeEpg.overlapping(...a); } };
+  const espn = { events: async (comp) => (comp.id === "premier-league" ? [ev({ start, home: { ...ev().home, score } })] : []) };
+  const e = createSportsEngine({ xtream: fakeXtream, epg, espn, espnHeader: fakeHeader, sportsDb: { ...fakeSportsDb, nextEvent: async () => [] }, config: { teams: ["liverpool"], regionOrder: ["UK", "US", "IN", "CA", "other"] }, now: () => t, log: () => {} });
+
+  const first = (await e.home()).myTeams.live[0];
+  assert.equal(first.feeds[0].label, "Sky Sports Main Event");
+  const scanned = scans;
+  assert.ok(scanned > 0);
+
+  score = "2";
+  t += 60e3; // the app's next poll, past the 20 s fixture cache
+  const second = (await e.home()).myTeams.live[0];
+  assert.equal(second.home.score, "2", "scores stay fresh");
+  assert.deepEqual(second.feeds, first.feeds);
+  assert.equal(scans, scanned, "EPG not rescanned for an unchanged event");
+
+  start += 15 * 60e3;
+  t += 60e3;
+  await e.home();
+  assert.ok(scans > scanned, "a new start time recomputes feeds");
+
+  const rescanned = scans;
+  t += 11 * 60e3;
+  await e.home();
+  assert.ok(scans > rescanned, "feeds expire so a reloaded EPG shows up");
+});
+
 test("event(id) and teams()", async () => {
   const e = engine();
   const one = await e.event("espn:1");

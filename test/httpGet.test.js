@@ -46,6 +46,22 @@ test("follows redirects and reports non-2xx status", async () => {
   }
 });
 
+test("sends a User-Agent, including after a redirect", async () => {
+  // Some panels (rev-tv.com) answer requests without one with a bare 454.
+  const s = await serve((req, res) => {
+    if (!req.headers["user-agent"]) return res.writeHead(454).end();
+    if (req.url === "/start") return res.writeHead(302, { Location: "/end" }).end();
+    res.writeHead(200).end('{"ok":1}');
+  });
+  try {
+    const res = await httpGet(`${s.base}/start`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: 1 });
+  } finally {
+    await s.close();
+  }
+});
+
 test("aborts via signal", async () => {
   const s = await serve(() => {}); // never responds
   try {

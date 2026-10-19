@@ -56,7 +56,8 @@ test("createSportsDb: nextEvent/lastEvent/badge with caching and graceful failur
   const db = createSportsDb({ fetchImpl, now: () => Date.UTC(2026, 8, 13) });
   const next = await db.nextEvent("137143");
   assert.equal(next.length, 1);
-  assert.match(calls[0], /eventsnext\.php\?id=137143$/);
+  // the free key: "3" has answered 403 since TheSportsDB retired it for "123"
+  assert.match(calls[0], /\/api\/v1\/json\/123\/eventsnext\.php\?id=137143$/);
   await db.nextEvent("137143");
   assert.equal(calls.length, 1, "cached");
   const last = await db.lastEvent("137143");

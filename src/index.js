@@ -1,3 +1,7 @@
+// Vercel's zero-config Express preset serves the first of app.js, index.js,
+// server.js, src/{app,index,server}.js whose source imports express. Importing
+// it here makes Vercel pick this file, not server.js (which only exports a factory).
+import "express";
 import { createXtreamClient } from "./xtream.js";
 import { createApp } from "./server.js";
 import { startKeepAlive } from "./keepalive.js";
@@ -50,11 +54,17 @@ const app = createApp({
   },
 });
 
-const port = Number(process.env.PORT || 7000);
-// Behind a reverse proxy (the VPS setup) bind loopback only; on a PaaS like
-// Heroku (which sets DYNO) the router needs to reach us on all interfaces.
-const host = process.env.HOST || (process.env.DYNO ? "0.0.0.0" : "127.0.0.1");
-app.listen(port, host, () => console.log(`astra listening on ${host}:${port}`));
+// On Vercel (which sets VERCEL) the platform calls this exported app per
+// request; everywhere else — VPS, Heroku, local dev — we run our own listener.
+export default app;
 
-// KEEPALIVE_URL=https://<your-app>.herokuapp.com/healthz keeps a sleepy Eco dyno awake
-startKeepAlive({ url: process.env.KEEPALIVE_URL });
+if (!process.env.VERCEL) {
+  const port = Number(process.env.PORT || 7000);
+  // Behind a reverse proxy (the VPS setup) bind loopback only; on a PaaS like
+  // Heroku (which sets DYNO) the router needs to reach us on all interfaces.
+  const host = process.env.HOST || (process.env.DYNO ? "0.0.0.0" : "127.0.0.1");
+  app.listen(port, host, () => console.log(`astra listening on ${host}:${port}`));
+
+  // KEEPALIVE_URL=https://<your-app>.herokuapp.com/healthz keeps a sleepy Eco dyno awake
+  startKeepAlive({ url: process.env.KEEPALIVE_URL });
+}

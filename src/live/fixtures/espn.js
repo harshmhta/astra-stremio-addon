@@ -8,11 +8,24 @@ export const ESPN_HEADERS = {
 };
 const TTL_LIVE_MS = 60 * 1000;
 const TTL_IDLE_MS = 15 * 60 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
 
 const F1_SESSIONS = { FP1: "Practice 1", FP2: "Practice 2", FP3: "Practice 3", Qual: "Qualifying", SQ: "Sprint Qualifying", Sprint: "Sprint", Race: "Race" };
 
 const stateToStatus = (state) => (state === "in" ? "live" : state === "post" ? "final" : "upcoming");
-const ymd = (ms) => new Date(ms).toISOString().slice(0, 10).replaceAll("-", "");
+const yyyymm = (ms) => new Date(ms).toISOString().slice(0, 7).replace("-", "");
+
+// ESPN answers `dates=YYYYMMDD-YYYYMMDD` ranges with a 400 ("Failed to get
+// events endpoint") but still serves whole months (`dates=YYYYMM`). It buckets
+// days in US time, so pad the window a day each side before picking months.
+function monthsTouching(fromMs, toMs) {
+  const start = new Date(fromMs - DAY_MS);
+  const months = [];
+  for (let m = start.getUTCMonth(); Date.UTC(start.getUTCFullYear(), m, 1) <= toMs + DAY_MS; m++) {
+    months.push(yyyymm(Date.UTC(start.getUTCFullYear(), m, 1)));
+  }
+  return months;
+}
 
 function side(c) {
   if (!c) return null;
@@ -82,27 +95,33 @@ export function normalizeScoreboard(json, competition) {
 
 export function createEspn({ fetchImpl = fetch, now = Date.now, log = (m) => console.error(m) } = {}) {
   const cache = new Map();
+
+  async function scoreboard(competition, month) {
+    const { sport, league, groups } = competition.espn;
+    const url = `${HOST}/${sport}/${league}/scoreboard?dates=${month}&limit=400${groups ? `&groups=${groups}` : ""}`;
+    const hit = cache.get(url);
+    if (hit) {
+      const ttl = hit.value.some((e) => e.status === "live") ? TTL_LIVE_MS : TTL_IDLE_MS;
+      if (now() - hit.at < ttl) return hit.value;
+    }
+    try {
+      const res = await fetchImpl(url, { headers: ESPN_HEADERS, signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error(`http ${res.status}`);
+      const value = normalizeScoreboard(await res.json(), competition);
+      cache.set(url, { at: now(), value });
+      return value;
+    } catch (err) {
+      log(`[espn] ${competition.id}: ${err.message}`);
+      cache.set(url, { at: now(), value: [] });
+      return [];
+    }
+  }
+
   return {
     async events(competition, fromMs, toMs) {
       if (!competition?.espn) return [];
-      const { sport, league, groups } = competition.espn;
-      const url = `${HOST}/${sport}/${league}/scoreboard?dates=${ymd(fromMs)}-${ymd(toMs)}&limit=400${groups ? `&groups=${groups}` : ""}`;
-      const hit = cache.get(url);
-      if (hit) {
-        const ttl = hit.value.some((e) => e.status === "live") ? TTL_LIVE_MS : TTL_IDLE_MS;
-        if (now() - hit.at < ttl) return hit.value;
-      }
-      try {
-        const res = await fetchImpl(url, { headers: ESPN_HEADERS, signal: AbortSignal.timeout(20_000) });
-        if (!res.ok) throw new Error(`http ${res.status}`);
-        const value = normalizeScoreboard(await res.json(), competition);
-        cache.set(url, { at: now(), value });
-        return value;
-      } catch (err) {
-        log(`[espn] ${competition.id}: ${err.message}`);
-        cache.set(url, { at: now(), value: [] });
-        return [];
-      }
+      const lists = await Promise.all(monthsTouching(fromMs, toMs).map((month) => scoreboard(competition, month)));
+      return lists.flat().filter((e) => e.start >= fromMs && e.start <= toMs);
     },
   };
 }

@@ -1,8 +1,9 @@
-// TheSportsDB v1 free tier (key "3"). Lists are truncated on the free
-// tier, so this is only used for per-team next/last match and badges.
+// TheSportsDB v1 free tier (key "123"; the old "3" now answers 403). Lists are
+// truncated on the free tier, so this is only used for per-team next/last
+// match and badges.
 import { matchCompetition } from "../taxonomy.js";
 
-const BASE = "https://www.thesportsdb.com/api/v1/json/3";
+const BASE = "https://www.thesportsdb.com/api/v1/json/123";
 const TTL_MS = 6 * 3600 * 1000;
 const LIVE_WINDOW_MS = 8 * 3600 * 1000;
 

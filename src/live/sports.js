@@ -8,6 +8,7 @@ const H = 3600 * 1000;
 const PAST_WINDOW_MS = 6 * H;
 const MERGE_TOLERANCE_MS = 20 * 60 * 1000;
 const FIXTURE_CACHE_MS = 20 * 1000;
+const FEEDS_CACHE_MS = 10 * 60 * 1000;
 const CHANNELS_PER_ROW = 10;
 
 function sameTeamName(a, b) {
@@ -89,11 +90,28 @@ export function createSportsEngine({ xtream, epg, espn, espnHeader, sportsDb, co
     return { ...e, isMyTeam: ids.some((id) => teamIds.includes(id)), myTeamIds: ids.filter((id) => teamIds.includes(id)) };
   }
 
+  // attachFeeds scans every EPG channel for every event — ~1.5 s of CPU per
+  // poll on a Vercel vCPU against a 27k-channel panel. An event's feeds only
+  // change with its kickoff, its broadcasters or a new channel list/EPG, so
+  // reuse them across polls while scores and clocks keep refreshing.
+  let feedsCache = new Map(); // event key → { at, chans, feeds }
   async function withFeeds(teamIds) {
     const [chans, evs] = await Promise.all([channels(), fixtures(teamIds)]);
     await epg.ready();
     const t = now();
-    return evs.map((e) => attachFeeds(annotate(e, teamIds), { channels: chans, epg, regionOrder, now: t }));
+    const next = new Map();
+    const out = evs.map((e) => {
+      const event = annotate(e, teamIds);
+      const key = `${e.id}|${e.start}|${(e.broadcasts || []).join(",")}`;
+      let hit = feedsCache.get(key);
+      if (!hit || hit.chans !== chans || t - hit.at >= FEEDS_CACHE_MS) {
+        hit = { at: t, chans, feeds: attachFeeds(event, { channels: chans, epg, regionOrder, now: t }).feeds };
+      }
+      next.set(key, hit);
+      return { ...event, feeds: hit.feeds };
+    });
+    feedsCache = next;
+    return out;
   }
 
   function channelRows(chans) {

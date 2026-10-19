@@ -54,7 +54,40 @@ JSON, it works. You can install that URL in Stremio Desktop on the same
 machine right away. For phones, TVs, and Stremio Web you need HTTPS — so
 put it on a server:
 
-## Deploy to Heroku (easiest, ~5 minutes)
+## Deploy to Vercel (free, ~5 minutes)
+
+Vercel runs Astra as a single serverless function: HTTPS out of the box,
+nothing to keep awake, and the free Hobby plan is plenty for one household.
+The first request after a quiet spell takes a few seconds while a fresh
+instance loads your panel's lists; after that it's cached like anywhere else.
+
+**One click:**
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/harshmhta/astra-stremio-addon&env=XC_BASE_URL,XC_USERNAME,XC_PASSWORD,ADDON_SECRET&envDescription=Your%20Xtream%20panel%20URL%20and%20login%2C%20plus%20a%20random%20ADDON_SECRET%20(openssl%20rand%20-hex%2012)&project-name=astra)
+
+**Or from the CLI:**
+
+```bash
+vercel link
+vercel env add XC_BASE_URL production     # http://panel.example.com:8080
+vercel env add XC_USERNAME production
+vercel env add XC_PASSWORD production
+openssl rand -hex 12                      # keep a copy: it goes into your addon URL
+vercel env add ADDON_SECRET production    # paste it here
+vercel deploy --prod
+```
+
+Your addon URL uses the project's production domain (deployment-specific
+URLs sit behind Vercel's login):
+
+```
+https://<your-project>.vercel.app/<ADDON_SECRET>/manifest.json
+```
+
+Update later with `vercel deploy --prod`, or connect the repo in the
+Vercel dashboard so every push to `main` deploys.
+
+## Deploy to Heroku (~5 minutes)
 
 Heroku gives you HTTPS, restarts, and deploys out of the box — nothing to
 administer. A Basic dyno is ~$7/mo and never sleeps. The Eco plan is $5/mo
@@ -140,13 +173,13 @@ Done. The service restarts itself on crashes and comes back on reboot.
 | `ADDON_SECRET` | ✅ | Random string in your addon URL — the only lock on your addon. `openssl rand -hex 12` |
 | `ADDON_NAME` | | Name shown in Stremio (default `Astra`) |
 | `LIVE_TV` | | Set to `false` to hide the Live TV catalog (movies + series only) |
-| `KEEPALIVE_URL` | | Public URL the app pings every 20 min to stay awake, e.g. `https://my-astra.herokuapp.com/healthz` (for Heroku Eco dynos) |
+| `KEEPALIVE_URL` | | Public URL the app pings every 20 min to stay awake, e.g. `https://my-astra.herokuapp.com/healthz` (for Heroku Eco dynos; not needed on Vercel) |
 | `LIVE_API` | | Set to `false` to disable the Live/Sports API below (default on) |
 | `SPORTS_FIXTURES` | | `off` disables the ESPN fixture/score sources (default on) |
 | `MY_TEAMS` | | Comma list of team ids for the Live/Sports API (`penn-state,real-madrid,liverpool,al-nassr,mumbai-indians,india-cricket`) |
 | `FEED_REGION_ORDER` | | Preferred feed regions, e.g. `UK,US,IN,CA,other` |
-| `PORT` | | Listen port (default `7000`; Heroku sets it) |
-| `HOST` | | Bind address (default `127.0.0.1` behind a reverse proxy, `0.0.0.0` on Heroku) |
+| `PORT` | | Listen port (default `7000`; Heroku sets it; unused on Vercel) |
+| `HOST` | | Bind address (default `127.0.0.1` behind a reverse proxy, `0.0.0.0` on Heroku; unused on Vercel) |
 
 ## Live/Sports API (for the Astra TV app)
 
@@ -183,6 +216,8 @@ npm test                                  # run the test suite locally
 **Rotate your secret** (e.g. you leaked your addon URL): change
 `ADDON_SECRET` in `/opt/stremio-xtream/.env` on the server,
 `systemctl restart stremio-xtream`, reinstall the addon with the new URL.
+On Vercel: `vercel env add ADDON_SECRET production --force`, then
+`vercel deploy --prod`.
 
 ## FAQ
 
